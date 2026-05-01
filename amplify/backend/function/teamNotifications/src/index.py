@@ -308,6 +308,35 @@ def lambda_handler(event: dict, context):
                 subject = f"Access request to AWS account - {account}"
                 email_message_html = f'<html><body><p><b>{requester}</b> requests access to AWS, please <b>approve or reject this request</b> in <a href="{login_url}">TEAM</a>.</p><p><b>Account:</b> {account}<br /><b>Role:</b> {role}<br /><b>Start Time:</b> {request_start_time}<br /><b>Duration:</b> {duration_hours} hours<br /><b>Justification:</b> {justification}<br /><b>Ticket Number:</b> {ticket}<br /></p></body></html>'
         case "scheduled":
+            # No-approval ("self-grant") flow: surface the request on the audit
+            # channel at request time so break-glass use is visible. Skip the
+            # personal DM/email — the requester just submitted the request and
+            # will get the "session has started" notification shortly when the
+            # grant completes.
+            if not approval_required:
+                if slack_notifications_enabled:
+                    send_slack_notifications(
+                        recipients=[],
+                        message="",
+                        audit_message=(
+                            f"<mailto:{requester}|{requester}> self-granted access "
+                            f"to AWS (no approval required)"
+                        ),
+                        login_url=login_url,
+                        role=role,
+                        account=account,
+                        request_start_time=request_start_time,
+                        duration_hours=duration_hours,
+                        justification=justification,
+                        ticket=ticket,
+                    )
+                if sns_notifications_enabled:
+                    send_sns_notification(
+                        message=sns_message,
+                        subject=f"Self-granted access to AWS - {account}",
+                        notification_topic_arn=notification_topic_arn,
+                    )
+                return
             # Don't need to send a notification if the request start time has already passed
             if datetime.now(timezone.utc) > parser.parse(request_start_time).astimezone(
                 timezone.utc
